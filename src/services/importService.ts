@@ -1,4 +1,5 @@
-import { parse as dateFnsParse, isValid, format } from 'date-fns';
+import { isValid, format } from 'date-fns';
+import type { EquipmentCategory } from '../types/database';
 
 export interface ColumnMapping {
     field: string;
@@ -21,8 +22,24 @@ export interface ParsedRow {
 export interface ValidatedRow {
     _originalFileRowIndex: number;
     asset_code: string;
-    equipment_type: string;
+    site_id: string; // Vị trí sử dụng
+    equipment_category: string | null; // Loại thiết bị
+    equipment_name: string | null; // Tên thiết bị
+    serial_or_model: string | null; // Số serial/Mã hiệu
+    description_raw: string | null; // Miêu tả
+    interval_text: string | null; // Thời hạn kiểm định
+    last_inspection_date: string | null; // Ngày kiểm định gần nhất
+    next_due_date: string | null; // Hạn kiểm định tiếp theo
+    stamp_no: string | null; // Tem kiểm định số
+    inspection_agency: string | null; // Đơn vị kiểm định
+    declared_status: string | null; // Đã được khai báo
+    declaration_doc_no: string | null; // Số CV xác nhận khai báo
+    
+    _category_details?: EquipmentCategory | null; // Keep track of matched category for preview
+
+    // Kept for backward compatibility parsing but not main ones
     department: string;
+    equipment_type: string;
     model: string | null;
     serial: string | null;
     year_made: number | null;
@@ -30,12 +47,10 @@ export interface ValidatedRow {
     working_pressure: string | null;
     capacity_or_rating: string | null;
     calibration_date: string | null;
-    next_due_date: string | null;
     interval_months: number;
-    stamp_no: string | null;
-    agency: string | null;
     remark: string | null;
     legal_doc_no: string | null;
+
     _issues: DataIssue[];
     _hasError: boolean;
 }
@@ -50,16 +65,18 @@ export const normalizeHeader = (header: string) => {
 
 export const guessColumnMapping = (headers: string[]): ColumnMapping[] => {
     const fields = [
-        { field: 'department', required: true, keywords: ['department', 'vitri', 'vitrisudung', 'department/vitrisudung', 'phongban'] },
-        { field: 'equipment_type', required: true, keywords: ['equipment', 'thietbi', 'equipment/thietbi', 'loai', 'loaithietbi'] },
-        { field: 'description', required: true, keywords: ['brandname', 'model', 'mieuta', 'brandname/model', 'brandname/modelmieuta', 'description'] },
-        { field: 'interval', required: false, keywords: ['interval', 'thoihan', 'intervalofvalidity', 'thoihankiemdinh'] },
-        { field: 'calibration_date', required: true, keywords: ['calibrationdate', 'ngaykiemdinh', 'ngaykiem'] },
-        { field: 'next_due_date', required: true, keywords: ['nextduedate', 'hankiemdinh', 'hankiemdinhtieptheo', 'ngayhethan'] },
-        { field: 'stamp_no', required: false, keywords: ['calibrationstamp', 'temkiemdinh', 'temkiemdinhso'] },
-        { field: 'agency', required: false, keywords: ['calibrationagency', 'donvikiemdinh'] },
-        { field: 'remark', required: false, keywords: ['remark', 'ghichu'] },
-        { field: 'legal_doc_no', required: false, keywords: ['socv', 'xacnhan', 'socvxacnhankhaibao'] },
+        { field: 'site_id', required: true, keywords: ['vitrisudung', 'site', 'vitri', 'department'] },
+        { field: 'equipment_category', required: true, keywords: ['loaithietbi', 'category'] },
+        { field: 'equipment_name', required: true, keywords: ['tenthietbi', 'name', 'equipment', 'thietbi'] },
+        { field: 'serial_or_model', required: false, keywords: ['soserial', 'mahieu', 'serial', 'model'] },
+        { field: 'description', required: false, keywords: ['mieuta', 'description', 'brandname'] },
+        { field: 'interval_text', required: false, keywords: ['thoihankiemdinh', 'interval'] },
+        { field: 'last_inspection_date', required: false, keywords: ['ngaykiemdinhgannhat', 'ngaykiemdinh', 'calibrationdate', 'ngaykiem'] },
+        { field: 'next_due_date', required: true, keywords: ['hankiemdinhtieptheo', 'hankiemdinh', 'nextduedate', 'ngayhethan'] },
+        { field: 'stamp_no', required: false, keywords: ['temkiemdinhso', 'temkiemdinh', 'stamp'] },
+        { field: 'inspection_agency', required: false, keywords: ['donvikiemdinh', 'agency'] },
+        { field: 'declared_status', required: false, keywords: ['daduockhaibao', 'khaibao', 'status'] },
+        { field: 'declaration_doc_no', required: false, keywords: ['socvxacnhan', 'socv'] },
         { field: 'asset_code', required: false, keywords: ['assetcode', 'mathietbi', 'ma'] }
     ];
 
@@ -81,45 +98,92 @@ export const guessColumnMapping = (headers: string[]): ColumnMapping[] => {
 };
 
 export const parseDateFlexible = (input: any): string | null => {
-    if (!input) return null;
+    if (input === null || input === undefined || input === '') return null;
+
+    // 1) Handle valid Date object
     if (input instanceof Date) {
-        if (isValid(input)) return format(input, 'yyyy-MM-dd');
+        if (!isValid(input)) return null;
+        const y = input.getFullYear();
+        if (y < 2000 || y > 2100) return null;
+        return format(input, 'yyyy-MM-dd');
+    }
+
+    // 2) Handle Excel serial (number > 20000)
+    if (typeof input === 'number') {
+        if (input > 20000 && input < 80000) {
+            // Excel 1900 date system
+            const excelEpoch = new Date(Date.UTC(1899, 11, 30));
+            const excelDate = new Date(excelEpoch.getTime() + input * 86400000);
+            const y = excelDate.getUTCFullYear();
+            if (y < 2000 || y > 2100) return null;
+            return excelDate.toISOString().split('T')[0];
+        }
         return null;
     }
-    let str = String(input).trim();
+
+    const str = String(input).trim();
     if (!str) return null;
 
-    // Xử lý các dạng khác nhau
-    const formatsToTry = [
-        'dd/MM/yyyy', 'd/M/yyyy', 'dd/M/yyyy', 'd/MM/yyyy',
-        'dd-MM-yyyy', 'd-M-yyyy', 'dd-M-yyyy', 'd-MM-yyyy',
-        'dd/MM/yy', 'd/M/yy', 'dd-MM-yy', 'd-M-yy',
-        'yyyy-MM-dd'
-    ];
+    // 3) Extract date string from text containing it (e.g., "KB 27/10/2016")
+    // Regex matches dd/mm/yyyy, d/m/yyyy, dd-mm-yyyy, dd/mm/yy, etc.
+    const dateRegex = /\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2}|\d{4})\b/;
+    const isoRegex = /\b(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})\b/;
 
-    for (const fmt of formatsToTry) {
-        const parsedDate = dateFnsParse(str, fmt, new Date());
-        if (isValid(parsedDate)) {
-            // Rule 2 số năm
-            if (fmt.endsWith('yy') && !fmt.endsWith('yyyy')) {
-                let year = parsedDate.getFullYear();
-                if (year < 100) {
-                    year = year <= 40 ? 2000 + year : 1900 + year;
-                    parsedDate.setFullYear(year);
-                }
-            }
-            return format(parsedDate, 'yyyy-MM-dd');
+    let day: number, month: number, year: number;
+
+    const matchDate = str.match(dateRegex);
+    const matchIso = str.match(isoRegex);
+
+    if (matchDate) {
+        day = parseInt(matchDate[1], 10);
+        month = parseInt(matchDate[2], 10);
+        year = parseInt(matchDate[3], 10);
+    } else if (matchIso) {
+        year = parseInt(matchIso[1], 10);
+        month = parseInt(matchIso[2], 10);
+        day = parseInt(matchIso[3], 10);
+    } else {
+        // Fallback to JS Date if standard string
+        const jsDate = new Date(str);
+        if (isValid(jsDate)) {
+            const jsYear = jsDate.getFullYear();
+            if (jsYear < 2000 || jsYear > 2100) return null;
+            return format(jsDate, 'yyyy-MM-dd');
         }
+        return null;
     }
 
-    // Fallback try standard JS Date
-    const jsDate = new Date(str);
-    if (isValid(jsDate)) {
-        return format(jsDate, 'yyyy-MM-dd');
+    // Process extracted day, month, year
+    if (year < 100) {
+        year = year <= 40 ? 2000 + year : 1900 + year;
     }
 
-    return null;
+    // Basic validation guard
+    if (year < 2000 || year > 2100) return null;
+    if (month < 1 || month > 12) return null;
+    if (day < 1 || day > 31) return null;
+
+    // Strict date validation using JS Date
+    const testDate = new Date(year, month - 1, day);
+    if (
+        testDate.getFullYear() !== year ||
+        testDate.getMonth() !== month - 1 ||
+        testDate.getDate() !== day
+    ) {
+        return null;
+    }
+
+    return format(testDate, 'yyyy-MM-dd');
 };
+
+// DEV TEST LOG
+if (import.meta.env?.MODE !== 'production') {
+    console.log('[Dev Test] parseDateFlexible "07/02/25" =>', parseDateFlexible("07/02/25"));
+    console.log('[Dev Test] parseDateFlexible "19/3/25" =>', parseDateFlexible("19/3/25"));
+    console.log('[Dev Test] parseDateFlexible "27/10/2016" =>', parseDateFlexible("27/10/2016"));
+    console.log('[Dev Test] parseDateFlexible "KB 27/10/2016" =>', parseDateFlexible("KB 27/10/2016"));
+    console.log('[Dev Test] parseDateFlexible 45678 (Excel serial) =>', parseDateFlexible(45678));
+}
 
 export const parseIntervalMonths = (input: any): number => {
     if (!input) return 12;
@@ -186,8 +250,12 @@ export const generateAssetCode = (site: string, eqType: string, index: number) =
 
 export const validateAndTransformData = (
     rawRows: ParsedRow[],
-    mapping: ColumnMapping[]
+    mapping: ColumnMapping[],
+    options: {
+        categories: EquipmentCategory[];
+    }
 ): ValidatedRow[] => {
+    const { categories } = options;
     const validatedRows: ValidatedRow[] = [];
     const mapObj = mapping.reduce((acc, curr) => {
         acc[curr.field] = curr.header;
@@ -207,42 +275,79 @@ export const validateAndTransformData = (
             return header ? row[header] : undefined;
         };
 
-        const rawDepartment = String(getVal('department') || '').trim();
-        const rawEquipmentType = String(getVal('equipment_type') || '').trim();
+        const rawSiteId = String(getVal('site_id') || '').trim().toUpperCase();
+        let rawEquipmentCategory = String(getVal('equipment_category') || '').trim();
+        const rawEquipmentName = String(getVal('equipment_name') || '').trim();
+        const rawSerialOrModel = String(getVal('serial_or_model') || '').trim();
         const rawDescription = String(getVal('description') || '').trim();
-        const rawCalibrationDate = getVal('calibration_date');
+        const rawIntervalText = String(getVal('interval_text') || '').trim();
+        const rawLastInspectionDate = getVal('last_inspection_date');
         const rawNextDueDate = getVal('next_due_date');
-        const rawInterval = getVal('interval');
+        const rawStampNo = String(getVal('stamp_no') || '').trim();
+        const rawInspectionAgency = String(getVal('inspection_agency') || '').trim();
+        const rawDeclaredStatus = String(getVal('declared_status') || '').trim();
+        const rawDeclarationDocNo = String(getVal('declaration_doc_no') || '').trim();
+        
         let rawAssetCode = String(getVal('asset_code') || '').trim().toUpperCase();
 
         // Check missing required
-        if (!rawDepartment) issues.push({ message: 'Thiếu thông tin Vị trí (Department)', severity: 'error' });
-        if (!rawEquipmentType) issues.push({ message: 'Thiếu Loại thiết bị (Equipment)', severity: 'error' });
+        if (!rawSiteId) issues.push({ message: 'Thiếu Vị trí sử dụng (site_id)', severity: 'error' });
+        else if (!['RG1', 'RG2', 'RG3', 'RG5', 'CSVL'].includes(rawSiteId)) {
+            issues.push({ message: `Vị trí sử dụng không hợp lệ, phải thuộc (RG1, RG2, RG3, RG5, CSVL)`, severity: 'error' });
+        }
 
-        const calibration_date = parseDateFlexible(rawCalibrationDate);
-        if (!calibration_date) issues.push({ message: 'Lỗi định dạng Ngày kiểm định', severity: 'error' });
+        let matchedCategory: EquipmentCategory | undefined;
+        if (!rawEquipmentCategory) {
+            issues.push({ message: 'Thiếu Loại thiết bị', severity: 'error' });
+        } else {
+            // Try to match ignoring case and extra spaces
+            const normalizedInput = rawEquipmentCategory.toLowerCase().replace(/\s+/g, ' ');
+            matchedCategory = categories.find(c => 
+                (c.code && c.code.toLowerCase() === normalizedInput) ||
+                c.label_short.toLowerCase().replace(/\s+/g, ' ') === normalizedInput ||
+                c.label_full.toLowerCase().replace(/\s+/g, ' ') === normalizedInput
+            );
 
+            if (!matchedCategory) {
+                issues.push({ message: `Loại thiết bị không khớp với bất kỳ mã (code), tên rút gọn hay tên đầy đủ nào trong danh mục: ${rawEquipmentCategory}`, severity: 'error' });
+            } else {
+                rawEquipmentCategory = matchedCategory.code || matchedCategory.id;
+            }
+        }
+
+        if (!rawEquipmentName) issues.push({ message: 'Thiếu Tên thiết bị', severity: 'error' });
+        
+        // Parse dates
+        const last_inspection_date = parseDateFlexible(rawLastInspectionDate);
         const next_due_date = parseDateFlexible(rawNextDueDate);
-        if (!next_due_date) issues.push({ message: 'Lỗi định dạng Hạn kiểm định (Next due date)', severity: 'error' });
 
-        // Parse Description
-        const parsedDesc = parseDescriptionFields(rawDescription);
-        if (!parsedDesc.model) issues.push({ message: 'Không trích xuất được Model', severity: 'warning' });
-        if (!parsedDesc.serial) issues.push({ message: 'Không trích xuất được Số chế tạo (Serial)', severity: 'warning' });
-        if (!parsedDesc.year_made) issues.push({ message: 'Không trích xuất được Năm chế tạo', severity: 'warning' });
+        if (!rawNextDueDate) {
+            issues.push({ message: 'Thiếu Hạn kiểm định tiếp theo', severity: 'error' });
+        } else if (!next_due_date) {
+            issues.push({ message: 'Lỗi định dạng Hạn kiểm định tiếp theo', severity: 'error' });
+        }
+
+        // Check warnings
+        if (!rawLastInspectionDate) issues.push({ message: 'Thiếu Ngày kiểm định gần nhất (sẽ bỏ qua tạo sự kiện)', severity: 'warning' });
+        else if (!last_inspection_date) issues.push({ message: 'Lỗi định dạng Ngày kiểm định gần nhất', severity: 'warning' });
+
+        if (!rawStampNo) issues.push({ message: 'Thiếu Tem kiểm định số', severity: 'warning' });
+        if (!rawInspectionAgency) issues.push({ message: 'Thiếu Đơn vị kiểm định', severity: 'warning' });
+
+        // Parse Description & New lines
+        const description_raw = rawDescription ? rawDescription.replace(/\r\n/g, '\n') : null;
 
         // Auto-gen asset code if missing
-        let site = 'RG1';
-        const siteMatch = rawDepartment.match(/(RG\d|AKT)/i);
-        if (siteMatch) site = siteMatch[1].toUpperCase();
-
-        if (!rawAssetCode) {
-            if (rawEquipmentType) {
-                const key = `${site}_${rawEquipmentType.substring(0, 2)}`;
-                if (!runningIndexes[key]) runningIndexes[key] = 1;
-                rawAssetCode = generateAssetCode(site, rawEquipmentType, runningIndexes[key]++);
-                issues.push({ message: `Đã tự động tạo mã thiết bị: ${rawAssetCode}`, severity: 'info' });
-            }
+        if (!rawAssetCode && rawSiteId && rawEquipmentName) {
+            let shortHash = removeDiacritics(rawEquipmentName).replace(/[^a-zA-Z]/g, '').substring(0, 3).toUpperCase();
+            if (shortHash.length < 2) shortHash = 'TB';
+            
+            const key = `${rawSiteId}_${shortHash}`;
+            if (!runningIndexes[key]) runningIndexes[key] = 1;
+            
+            const padIndex = String(runningIndexes[key]++).padStart(3, '0');
+            rawAssetCode = `${rawSiteId}-${shortHash}-${padIndex}`;
+            issues.push({ message: `Đã tự động tạo mã thiết bị: ${rawAssetCode}`, severity: 'info' });
         }
 
         if (rawAssetCode) {
@@ -252,34 +357,42 @@ export const validateAndTransformData = (
                 assetCodesUsed.add(rawAssetCode);
             }
         } else {
-            issues.push({ message: 'Mã thiết bị trống và không thể tự tạo', severity: 'error' });
+            issues.push({ message: 'Không thể tự tạo Mã thiết bị vì thiếu thông tin', severity: 'error' });
         }
-
-        const interval_months = parseIntervalMonths(rawInterval);
-
-        const rawRemark = String(getVal('remark') || '').toLowerCase();
-        if (!rawRemark) issues.push({ message: 'Cột Remark trống, kết quả kiểm định mặc định: Unknown', severity: 'warning' });
 
         const hasError = issues.some(iss => iss.severity === 'error');
 
         validatedRows.push({
             _originalFileRowIndex: rIndex,
             asset_code: rawAssetCode,
-            equipment_type: rawEquipmentType,
-            department: rawDepartment,
-            model: parsedDesc.model,
-            serial: parsedDesc.serial,
-            year_made: parsedDesc.year_made,
-            manufacturer: parsedDesc.manufacturer,
-            working_pressure: parsedDesc.working_pressure,
-            capacity_or_rating: parsedDesc.capacity_or_rating,
-            calibration_date,
+            site_id: rawSiteId,
+            equipment_category: rawEquipmentCategory || null,
+            equipment_name: rawEquipmentName || null,
+            serial_or_model: rawSerialOrModel || null,
+            description_raw,
+            interval_text: rawIntervalText || null,
+            last_inspection_date,
             next_due_date,
-            interval_months,
-            stamp_no: String(getVal('stamp_no') || '').trim() || null,
-            agency: String(getVal('agency') || '').trim() || null,
-            remark: rawRemark || null,
-            legal_doc_no: String(getVal('legal_doc_no') || '').trim() || null,
+            stamp_no: rawStampNo || null,
+            inspection_agency: rawInspectionAgency || null,
+            declared_status: rawDeclaredStatus || null,
+            declaration_doc_no: rawDeclarationDocNo || null,
+            _category_details: matchedCategory || null,
+
+            // Fallbacks for type / legacy
+            equipment_type: rawEquipmentCategory || rawEquipmentName || '',
+            department: rawSiteId,
+            model: null,
+            serial: null,
+            year_made: null,
+            manufacturer: null,
+            working_pressure: null,
+            capacity_or_rating: null,
+            calibration_date: last_inspection_date,
+            interval_months: 12,
+            remark: null,
+            legal_doc_no: null,
+            
             _issues: issues,
             _hasError: hasError,
         });

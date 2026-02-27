@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { Target, Lock, Mail, Loader2 } from 'lucide-react';
+import { Lock, Mail, Loader2 } from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
 
 export const Login = () => {
     const [email, setEmail] = useState('');
@@ -46,9 +47,7 @@ export const Login = () => {
             <div className="w-full max-w-md bg-white rounded-2xl shadow-xl overflow-hidden border border-slate-100">
                 <div className="p-8">
                     <div className="flex justify-center mb-8">
-                        <div className="w-16 h-16 bg-primary-50 rounded-2xl flex items-center justify-center">
-                            <Target className="w-8 h-8 text-primary-600" />
-                        </div>
+                        <BrandLogo size={80} showText={true} />
                     </div>
 
                     <div className="text-center mb-8">

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { useSiteContext } from '../contexts/SiteContext';
 import {
     LayoutDashboard,
     Wrench,
@@ -9,11 +10,17 @@ import {
     LogOut,
     Menu,
     X,
-    Target
+    Settings,
+    MapPin,
+    Globe,
+    FileText,
+    BookOpen
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 
 export const Layout = () => {
     const { signOut, user } = useAuth();
+    const { allowedSites, selectedSite, setSelectedSite, userRole } = useSiteContext();
     const navigate = useNavigate();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -27,6 +34,13 @@ export const Layout = () => {
         { name: 'Thiết bị', path: '/thiet-bi', icon: <Wrench size={20} /> },
         { name: 'Quá hạn', path: '/qua-han', icon: <AlertTriangle size={20} /> },
         { name: 'Nhập dữ liệu', path: '/nhap-du-lieu', icon: <Upload size={20} /> },
+        { name: 'Cài đặt cảnh báo', path: '/cai-dat-canh-bao', icon: <Settings size={20} /> },
+    ];
+
+    const declarationItems = [
+        { name: 'Cổng dịch vụ công', path: '/khai-bao/cong-dich-vu-cong', icon: <Globe size={20} /> },
+        { name: 'Biểu mẫu', path: '/khai-bao/bieu-mau', icon: <FileText size={20} /> },
+        { name: 'TL tham khảo', path: '/khai-bao/tai-lieu-tham-khao', icon: <BookOpen size={20} /> },
     ];
 
     return (
@@ -45,10 +59,7 @@ export const Layout = () => {
                     }`}
             >
                 <div className="flex items-center justify-between h-16 px-6 border-b border-slate-200">
-                    <div className="flex items-center gap-2 text-primary-600 font-bold text-xl">
-                        <Target className="w-6 h-6" />
-                        <span>HSE RGM</span>
-                    </div>
+                    <BrandLogo size={32} showText={true} />
                     <button
                         className="lg:hidden text-slate-500 hover:text-slate-700"
                         onClick={() => setIsMobileMenuOpen(false)}
@@ -74,6 +85,29 @@ export const Layout = () => {
                             {item.name}
                         </NavLink>
                     ))}
+                    <div className="pt-4 mt-4 border-t border-slate-200">
+                        <p className="px-3 text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                            Khai báo/Tài liệu
+                        </p>
+                        <div className="space-y-1">
+                            {declarationItems.map((item) => (
+                                <NavLink
+                                    key={item.path}
+                                    to={item.path}
+                                    onClick={() => setIsMobileMenuOpen(false)}
+                                    className={({ isActive }) =>
+                                        `flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition-colors ${isActive
+                                            ? 'bg-primary-50 text-primary-700'
+                                            : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                                        }`
+                                    }
+                                >
+                                    <span className="shrink-0">{item.icon}</span>
+                                    {item.name}
+                                </NavLink>
+                            ))}
+                        </div>
+                    </div>
                 </nav>
 
                 <div className="p-4 border-t border-slate-200">
@@ -98,6 +132,34 @@ export const Layout = () => {
                         >
                             <Menu size={24} />
                         </button>
+
+                        {/* Site Selector */}
+                        <div className="hidden sm:flex items-center gap-2">
+                            <span className="mr-2"><BrandLogo size={28} showText={false} /></span>
+                            <MapPin size={20} className="text-slate-400" />
+                            <select
+                                value={selectedSite}
+                                onChange={(e) => setSelectedSite(e.target.value)}
+                                className="bg-slate-50 border border-slate-200 text-slate-700 text-sm rounded-lg focus:ring-primary-500 focus:border-primary-500 block p-2"
+                            >
+                                {userRole && ['admin', 'hse'].includes(userRole) && (
+                                    <option value="ALL">Tất cả nhà máy</option>
+                                )}
+                                {allowedSites.map(site => (
+                                    <option key={site.id} value={site.id}>{site.name}</option>
+                                ))}
+                            </select>
+                            {selectedSite !== 'ALL' && (
+                                <span className="ml-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 whitespace-nowrap">
+                                    Đang xem: {allowedSites.find(s => s.id === selectedSite)?.name || selectedSite}
+                                </span>
+                            )}
+                            {selectedSite === 'ALL' && (
+                                <span className="ml-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 whitespace-nowrap">
+                                    Hiển thị tất cả
+                                </span>
+                            )}
+                        </div>
                     </div>
 
                     <div className="flex items-center gap-4">

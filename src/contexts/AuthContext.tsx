@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 
-// Use a loading state string so we can display a loading spinner instead of flickering content
 type AuthContextType = {
     session: Session | null;
     user: User | null;
@@ -24,31 +23,34 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
-        // Check initial session
+        let isMounted = true;
+
         const initializeAuth = async () => {
             try {
                 const { data: { session } } = await supabase.auth.getSession();
+                if (!isMounted) return;
                 setSession(session);
                 setUser(session?.user ?? null);
             } catch (error) {
                 console.error('Lỗi khi lấy thông tin phiên đăng nhập:', error);
             } finally {
-                setIsLoading(false);
+                if (isMounted) setIsLoading(false);
             }
         };
 
         initializeAuth();
 
-        // Listen for auth changes
         const { data: authListener } = supabase.auth.onAuthStateChange(
-            (_event, session) => {
+            async (_event, session) => {
+                if (!isMounted) return;
                 setSession(session);
                 setUser(session?.user ?? null);
-                setIsLoading(false);
+                if (isMounted) setIsLoading(false);
             }
         );
 
         return () => {
+            isMounted = false;
             authListener.subscription.unsubscribe();
         };
     }, []);

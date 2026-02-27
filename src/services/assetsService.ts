@@ -7,19 +7,31 @@ interface AssetListFilter {
     equipment_type?: string;
     status?: string;
     due_status?: 'ok' | 'due_soon' | 'overdue';
+    siteId?: string;
+    equipment_category?: string;
+    is_declared?: 'yes' | 'no';
 }
 
 export const assetsService = {
-    async list({ search, location, equipment_type, status, due_status }: AssetListFilter = {}) {
+    async list({ search, location, equipment_type, equipment_category, is_declared, status, due_status, siteId }: AssetListFilter = {}) {
         try {
-            let query = supabase.from('assets').select('*').order('created_at', { ascending: false });
+            // Join category_details and get the latest event for agency fallback
+            let query = supabase.from('assets').select('*, category_details:equipment_categories(id, code, label_short, label_full), events:asset_events(agency, performed_date)').order('created_at', { ascending: false });
 
+            if (siteId && siteId !== 'ALL') query = query.eq('site_id', siteId);
             if (location) query = query.eq('location', location);
             if (equipment_type) query = query.eq('equipment_type', equipment_type);
+            if (equipment_category) query = query.eq('equipment_category', equipment_category);
             if (status) query = query.eq('status', status);
 
+            if (is_declared === 'yes') {
+                query = query.or('declared_status.not.is.null,declaration_doc_no.not.is.null');
+            } else if (is_declared === 'no') {
+                query = query.is('declared_status', null).is('declaration_doc_no', null);
+            }
+
             if (search) {
-                query = query.or(`asset_code.ilike.%${search}%,model.ilike.%${search}%,serial.ilike.%${search}%`);
+                query = query.or(`asset_code.ilike.%${search}%,model.ilike.%${search}%,serial.ilike.%${search}%,serial_or_model.ilike.%${search}%,equipment_name.ilike.%${search}%`);
             }
 
             if (due_status) {
@@ -48,7 +60,7 @@ export const assetsService = {
 
     async getById(id: string) {
         try {
-            const { data, error } = await supabase.from('assets').select('*').eq('id', id).single();
+            const { data, error } = await supabase.from('assets').select('*, category_details:equipment_categories(id, code, label_short, label_full)').eq('id', id).single();
             if (error) throw error;
             return data as Asset;
         } catch (error: any) {
@@ -97,7 +109,46 @@ export const assetsService = {
         }
     },
 
-    computeDueStatus(next_due_date: string | null): 'ok' | 'due_soon' | 'overdue' {
+    async generateAssetCode(siteId: string, categoryCode: string): Promise<string> {
+        try {
+            const prefix = `${siteId}-${categoryCode}-`;
+            
+            // Query for all assets starting with this prefix to find the max running number
+            const { data, error } = await supabase
+                .from('assets')
+                .select('asset_code')
+                .ilike('asset_code', `${prefix}%`);
+
+            if (error) throw error;
+
+            let maxRunningNumber = 0;
+
+            if (data && data.length > 0) {
+                for (const row of data) {
+                    if (row.asset_code) {
+                        const parts = row.asset_code.split('-');
+                        if (parts.length >= 3) {
+                            const lastPart = parts[parts.length - 1];
+                            const num = parseInt(lastPart, 10);
+                            if (!isNaN(num) && num > maxRunningNumber) {
+                                maxRunningNumber = num;
+                            }
+                        }
+                    }
+                }
+            }
+
+            const nextNumber = maxRunningNumber + 1;
+            const paddedNumber = nextNumber.toString().padStart(3, '0');
+            return `${prefix}${paddedNumber}`;
+        } catch (error: any) {
+            console.error("Lỗi khi tạo mã thiết bị tự động:", error);
+            // Fallback to timestamp if something goes wrong
+            return `${siteId}-${categoryCode}-${Date.now().toString().slice(-4)}`;
+        }
+    },
+
+    computeDueStatus(next_due_date: string | null, thresholdDays: number = 30): 'ok' | 'due_soon' | 'overdue' {
         if (!next_due_date) return 'ok';
         const now = new Date();
         now.setHours(0, 0, 0, 0);
@@ -108,7 +159,7 @@ export const assetsService = {
         const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
 
         if (diffDays < 0) return 'overdue';
-        if (diffDays <= 30) return 'due_soon';
+        if (diffDays <= thresholdDays) return 'due_soon';
         return 'ok';
     }
 };

@@ -8,17 +8,19 @@ interface ColumnMappingProps {
 }
 
 const FIELD_LABELS: Record<string, string> = {
-    department: 'Vị trí (Department)',
-    equipment_type: 'Loại Thiết bị (Equipment)',
-    description: 'Mô tả/Model (Description)',
-    interval: 'Chu kỳ kiểm định',
-    calibration_date: 'Ngày kiểm định (Calibration Date)',
-    next_due_date: 'Hạn kiểm định (Next Due Date)',
-    stamp_no: 'Mã tem (Stamp No)',
-    agency: 'Đơn vị kiểm định (Agency)',
-    remark: 'Ghi chú (Remark)',
-    legal_doc_no: 'Số CV xác nhận',
-    asset_code: 'Mã thiết bị (Asset Code)'
+    site_id: 'Vị trí sử dụng',
+    equipment_category: 'Loại thiết bị',
+    equipment_name: 'Tên thiết bị',
+    serial_or_model: 'Số serial/Mã hiệu',
+    description: 'Miêu tả',
+    interval_text: 'Thời hạn kiểm định',
+    last_inspection_date: 'Ngày kiểm định gần nhất',
+    next_due_date: 'Hạn kiểm định tiếp theo',
+    stamp_no: 'Tem kiểm định số',
+    inspection_agency: 'Đơn vị kiểm định',
+    declared_status: 'Đã được khai báo',
+    declaration_doc_no: 'Số CV xác nhận khai báo',
+    asset_code: 'Mã thiết bị (tự tạo nếu trống)'
 };
 
 export const ColumnMappingUI = ({ mapping, headers, onChange, onAutoDetect }: ColumnMappingProps) => {
