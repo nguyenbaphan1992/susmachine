@@ -64,6 +64,7 @@ export const uploadAssetDocument = async (params: UploadParams): Promise<AssetDo
       doc_no: doc_no || null,
       issue_date: issue_date || null,
       expiry_date: expiry_date || null,
+      notes: notes || null,
       file_path: filePath,
       file_name: file.name,
       file_size: file.size,
