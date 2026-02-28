@@ -54,7 +54,7 @@ export const AddEquipmentYCNN = () => {
     }, []);
 
     // Derived states
-    const selectedCategoryDetails = categories.find(c => (c.code || c.id) === formData.equipment_category);
+    const selectedCategoryDetails = categories.find(c => c.id === formData.equipment_category);
 
     // Warnings
     const isWarningDate = formData.last_inspection_date && formData.next_due_date && new Date(formData.last_inspection_date) > new Date(formData.next_due_date);
@@ -129,8 +129,9 @@ export const AddEquipmentYCNN = () => {
             const assetPayload = {
                 asset_code: assetCode,
                 site_id: formData.site_id,
-                location: formData.site_id, // Defaulting location to site_id per requirements
-                equipment_category: formData.equipment_category, // code
+                location: formData.site_id,
+                equipment_type: selectedCategoryDetails?.label_short || formData.equipment_name || 'YCNN', // NOT NULL required
+                equipment_category: selectedCategoryDetails?.id || formData.equipment_category,
                 equipment_name: formData.equipment_name,
                 serial_or_model: formData.serial_or_model,
                 description_raw: formData.description_raw,
@@ -274,8 +275,8 @@ export const AddEquipmentYCNN = () => {
                             >
                                 <option value="" disabled>--- Chọn loại thiết bị ---</option>
                                 {categories.map(cat => (
-                                    <option key={cat.code || cat.id} value={cat.code || cat.id}>
-                                        {cat.label_short || cat.id}
+                                    <option key={cat.id} value={cat.id}>
+                                        {cat.code ? `${cat.code}. ${cat.label_short}` : cat.label_short || cat.id}
                                     </option>
                                 ))}
                             </select>

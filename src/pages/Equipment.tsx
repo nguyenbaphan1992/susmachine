@@ -86,7 +86,6 @@ export const Equipment = () => {
                 const data = await assetsService.list({
                     siteId: selectedSite,
                     equipment_category: selectedCategory || undefined,
-                    is_declared: isDeclared === 'all' ? undefined : isDeclared
                 });
                 setAssets(data);
             } catch (err: any) {
@@ -126,22 +125,29 @@ export const Equipment = () => {
             // Text Search
             if (search) {
                 const searchLower = search.toLowerCase();
-                const matchesSearch = (asset.asset_code?.toLowerCase().includes(searchLower)) ||
+                const matchesSearch =
+                    (asset.asset_code?.toLowerCase().includes(searchLower)) ||
                     (asset.equipment_type?.toLowerCase().includes(searchLower)) ||
-                    (asset.equipment_category?.toLowerCase().includes(searchLower)) ||
+                    ((asset as any).category_details?.label_short?.toLowerCase().includes(searchLower)) ||
                     (asset.equipment_name?.toLowerCase().includes(searchLower)) ||
                     (asset.serial_or_model?.toLowerCase().includes(searchLower)) ||
                     (asset.location?.toLowerCase().includes(searchLower));
                 if (!matchesSearch) return false;
             }
 
+            // Category Filter — compare by full id (FK value stored in DB)
+            if (selectedCategory && asset.equipment_category !== selectedCategory) return false;
+
+            // Declared filter — 'Đã khai báo' or 'Chưa khai báo'
+            if (isDeclared === 'yes' && !asset.declared_status?.toLowerCase().includes('đã khai báo')) return false;
+            if (isDeclared === 'no' && asset.declared_status?.toLowerCase().includes('đã khai báo')) return false;
+
             // Status Filter (DB level doesn't handle all these edge statuses exactly when combined this way, so filter locally)
             if (statusFilter && asset.status !== statusFilter) return false;
 
             // Missing Docs Filter
             if (missingDocs) {
-                const isMissing = !asset.stamp_no || !asset.inspection_agency ||
-                    (asset.declared_status?.includes('OK') && !asset.declaration_doc_no);
+                const isMissing = !asset.stamp_no || !asset.inspection_agency;
                 if (!isMissing) return false;
             }
 
@@ -154,7 +160,7 @@ export const Equipment = () => {
 
             return true;
         });
-    }, [assets, search, statusFilter, missingDocs, dueFilter, siteSettingsMap]);
+    }, [assets, search, selectedCategory, isDeclared, statusFilter, missingDocs, dueFilter, siteSettingsMap]);
 
     const handleClearFilters = () => {
         setSearch('');
@@ -231,7 +237,7 @@ export const Equipment = () => {
                             >
                                 <option value="">Tất cả thiết bị</option>
                                 {categories.map(cat => (
-                                    <option key={cat.code || cat.id} value={cat.code || cat.id}>{cat.label_short || cat.id}</option>
+                                    <option key={cat.id} value={cat.id}>{cat.label_short || cat.id}</option>
                                 ))}
                             </select>
                             <select
@@ -313,7 +319,6 @@ export const Equipment = () => {
                                 <table className="min-w-full divide-y divide-slate-200">
                                     <thead className="bg-slate-50">
                                         <tr>
-                                            <th scope="col" className="px-6 py-4 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Mã TB</th>
                                             <th scope="col" className="px-6 py-4 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Vị trí</th>
                                             <th scope="col" className="px-6 py-4 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Loại thiết bị</th>
                                             <th scope="col" className="px-6 py-4 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Tên thiết bị</th>
@@ -338,9 +343,6 @@ export const Equipment = () => {
                                                     className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
                                                     onClick={() => navigate(`/thiet-bi/${asset.id}`)}
                                                 >
-                                                    <td className="px-6 py-4 whitespace-nowrap">
-                                                        <div className="text-sm font-medium text-slate-900 group-hover:text-primary-600 transition-colors">{asset.asset_code}</div>
-                                                    </td>
                                                     <td className="px-6 py-4 whitespace-nowrap">
                                                         <div className="text-sm font-medium text-slate-900">{asset.site_id}</div>
                                                         {asset.location && <div className="text-xs text-slate-500 mt-0.5">{asset.location}</div>}

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Loader2, AlertTriangle, Copy, Check } from 'lucide-react';
+import { ArrowLeft, Loader2, AlertTriangle, Copy, Check, Trash2 } from 'lucide-react';
 import { assetsService } from '../services/assetsService';
 import { eventsService } from '../services/eventsService';
 import { docsService } from '../services/docsService';
 import { formatDate } from '../utils/format';
 import type { Asset, AssetEvent, AssetDocument } from '../types/database';
 import { EquipmentDocuments } from '../components/equipment/EquipmentDocuments';
+import toast from 'react-hot-toast';
 
 export const EquipmentDetail = () => {
     const { id } = useParams<{ id: string }>();
@@ -20,6 +21,8 @@ export const EquipmentDetail = () => {
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
+    const [showDeleteModal, setShowDeleteModal] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
 
     useEffect(() => {
         const fetchData = async () => {
@@ -86,6 +89,20 @@ export const EquipmentDetail = () => {
     const getDeclaredStatus = () => asset?.declared_status || (legalDoc ? 'Đã khai báo' : '-');
     const getDeclarationDocNo = () => asset?.declaration_doc_no || legalDoc?.doc_no || '-';
 
+    const handleDelete = async () => {
+        if (!asset) return;
+        try {
+            setIsDeleting(true);
+            await assetsService.delete(asset.id);
+            toast.success(`Đã xóa thiết bị ${asset.asset_code} thành công`);
+            navigate('/thiet-bi');
+        } catch (err: any) {
+            toast.error(err.message || 'Lỗi khi xóa thiết bị');
+            setIsDeleting(false);
+            setShowDeleteModal(false);
+        }
+    };
+
     if (isLoading) {
         return (
             <div className="flex flex-col items-center justify-center h-[60vh]">
@@ -125,10 +142,18 @@ export const EquipmentDetail = () => {
                 >
                     <ArrowLeft className="w-6 h-6" />
                 </button>
-                <div>
+                <div className="flex-1">
                     <h1 className="text-2xl font-bold text-slate-900">Chi tiết Thiết bị: {asset.asset_code}</h1>
                     <p className="text-sm text-slate-500 mt-1">Thông tin tổng hợp và lịch sử kiểm định</p>
                 </div>
+                <button
+                    onClick={() => setShowDeleteModal(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition-colors"
+                    title="Xóa thiết bị này"
+                >
+                    <Trash2 className="w-4 h-4" />
+                    Xóa thiết bị
+                </button>
             </div>
 
             {/* Bảng thông tin theo mẫu Excel */}
@@ -310,6 +335,46 @@ export const EquipmentDetail = () => {
                 )}
             </div>
 
-        </div>
+            {/* Delete Confirmation Modal */}
+            {
+                showDeleteModal && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+                        <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full mx-4 animate-in fade-in zoom-in-95">
+                            <div className="flex items-start gap-4 mb-6">
+                                <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center flex-shrink-0">
+                                    <Trash2 className="w-6 h-6 text-red-600" />
+                                </div>
+                                <div>
+                                    <h2 className="text-lg font-bold text-slate-900 mb-1">Xác nhận xóa thiết bị</h2>
+                                    <p className="text-slate-500 text-sm">
+                                        Bạn có chắc chắn muốn xóa thiết bị <strong className="text-slate-800">{asset.asset_code}</strong>?
+                                    </p>
+                                    <p className="text-red-600 text-sm mt-2 font-medium">
+                                        ⚠️ Hành động này không thể hoàn tác. Toàn bộ lịch sử kiểm định và hồ sơ liên quan sẽ bị mất.
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex gap-3 justify-end">
+                                <button
+                                    onClick={() => setShowDeleteModal(false)}
+                                    disabled={isDeleting}
+                                    className="px-5 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors disabled:opacity-50"
+                                >
+                                    Hủy
+                                </button>
+                                <button
+                                    onClick={handleDelete}
+                                    disabled={isDeleting}
+                                    className="px-5 py-2.5 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors disabled:opacity-50 inline-flex items-center gap-2"
+                                >
+                                    {isDeleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                                    {isDeleting ? 'Đang xóa...' : 'Xóa thiết bị'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )
+            }
+        </div >
     );
 };

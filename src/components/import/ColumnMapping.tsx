@@ -20,7 +20,7 @@ const FIELD_LABELS: Record<string, string> = {
     inspection_agency: 'Đơn vị kiểm định',
     declared_status: 'Đã được khai báo',
     declaration_doc_no: 'Số CV xác nhận khai báo',
-    asset_code: 'Mã thiết bị (tự tạo nếu trống)'
+    asset_code: 'Mã thiết bị'
 };
 
 export const ColumnMappingUI = ({ mapping, headers, onChange, onAutoDetect }: ColumnMappingProps) => {
@@ -40,13 +40,13 @@ export const ColumnMappingUI = ({ mapping, headers, onChange, onAutoDetect }: Co
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
                     {mapping.map((m) => (
                         <div key={m.field} className="flex flex-col space-y-1">
-                            <label className="text-sm font-medium text-slate-700 flex items-center">
+                            <label className="text-sm font-medium text-slate-700 flex items-center gap-1">
                                 {FIELD_LABELS[m.field] || m.field}
                                 {m.required && <span className="text-red-500 ml-1">*</span>}
                             </label>
                             <select
                                 className={`block w-full rounded-lg border-slate-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm
-                           ${m.required && !m.header ? 'border-red-300 bg-red-50 ring-1 ring-red-300' : ''}`}
+                           ${(m.required || m.field === 'asset_code') && !m.header ? 'border-red-300 bg-red-50 ring-1 ring-red-300' : ''}`}
                                 value={m.header || ''}
                                 onChange={(e) => onChange(m.field, e.target.value || null)}
                             >
@@ -55,6 +55,11 @@ export const ColumnMappingUI = ({ mapping, headers, onChange, onAutoDetect }: Co
                                     <option key={h} value={h}>{h}</option>
                                 ))}
                             </select>
+                            {m.field === 'asset_code' && (
+                                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                                    ⚠️ <strong>Bắt buộc chọn</strong> — nên chọn <em>Số serial/Mã hiệu</em>. Nếu để trống hoặc chọn sai cột, dữ liệu nhập 2 lần có thể bị coi là trùng lặp và gây xung đột.
+                                </p>
+                            )}
                         </div>
                     ))}
                 </div>
@@ -63,8 +68,8 @@ export const ColumnMappingUI = ({ mapping, headers, onChange, onAutoDetect }: Co
                     <p className="text-amber-800 font-medium mb-1">Hướng dẫn:</p>
                     <ul className="list-disc list-inside text-amber-700 space-y-1">
                         <li>Các trường có dấu <span className="text-red-500 font-bold">*</span> là bắt buộc để hệ thống tạo tài sản.</li>
-                        <li>Trường hợp <strong>Mã thiết bị</strong> để trống, hệ thống sẽ tự động tạo mã dạng <code className="bg-amber-100 px-1 rounded">SITE-ABBR-001</code>.</li>
-                        <li>Hệ thống tự động trích xuất các thông tin chi tiết (Model, Số chế tạo, Năm chế tạo...) từ trường Mô tả.</li>
+                        <li>Trường <strong>Mã thiết bị</strong> dùng làm khóa duy nhất — hãy luôn chọn cột <strong>Số serial/Mã hiệu</strong> để tránh trùng lặp khi nhập nhiều lần.</li>
+                        <li>Nếu <strong>Mã thiết bị</strong> để trống, hệ thống tự tạo mã dạng <code className="bg-amber-100 px-1 rounded">SITE-ABBR-001</code> — nhưng có thể bị trùng nếu nhập lại.</li>
                     </ul>
                 </div>
             </div>

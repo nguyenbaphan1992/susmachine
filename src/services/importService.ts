@@ -65,30 +65,79 @@ export const normalizeHeader = (header: string) => {
 
 export const guessColumnMapping = (headers: string[]): ColumnMapping[] => {
     const fields = [
-        { field: 'site_id', required: true, keywords: ['vitrisudung', 'site', 'vitri', 'department'] },
-        { field: 'equipment_category', required: true, keywords: ['loaithietbi', 'category'] },
-        { field: 'equipment_name', required: true, keywords: ['tenthietbi', 'name', 'equipment', 'thietbi'] },
-        { field: 'serial_or_model', required: false, keywords: ['soserial', 'mahieu', 'serial', 'model'] },
-        { field: 'description', required: false, keywords: ['mieuta', 'description', 'brandname'] },
-        { field: 'interval_text', required: false, keywords: ['thoihankiemdinh', 'interval'] },
-        { field: 'last_inspection_date', required: false, keywords: ['ngaykiemdinhgannhat', 'ngaykiemdinh', 'calibrationdate', 'ngaykiem'] },
-        { field: 'next_due_date', required: true, keywords: ['hankiemdinhtieptheo', 'hankiemdinh', 'nextduedate', 'ngayhethan'] },
-        { field: 'stamp_no', required: false, keywords: ['temkiemdinhso', 'temkiemdinh', 'stamp'] },
-        { field: 'inspection_agency', required: false, keywords: ['donvikiemdinh', 'agency'] },
-        { field: 'declared_status', required: false, keywords: ['daduockhaibao', 'khaibao', 'status'] },
-        { field: 'declaration_doc_no', required: false, keywords: ['socvxacnhan', 'socv'] },
-        { field: 'asset_code', required: false, keywords: ['assetcode', 'mathietbi', 'ma'] }
+        {
+            field: 'site_id', required: false,
+            keywords: ['vitrisudung', 'nhamay', 'site', 'vitri', 'donvi']
+        },
+        {
+            field: 'equipment_category', required: true,
+            keywords: ['loaithietbi', 'loaitb', 'phanloai', 'nhomthietbi', 'category']
+        },
+        {
+            field: 'equipment_name', required: true,
+            // Do NOT include 'thietbi' alone — it matches 'loaithietbi'
+            keywords: ['tenthietbi', 'tentb', 'thietbikiemdinh', 'thietbiyeucau']
+        },
+        {
+            field: 'asset_code', required: false,
+            // Comes BEFORE serial_or_model — claims 'Số serial/Mã hiệu' as the equipment identifier
+            keywords: ['mathietbi', 'matb', 'assetcode', 'soserialmahieu', 'mahieu']
+        },
+        {
+            field: 'serial_or_model', required: false,
+            // After asset_code — if 'Số serial/Mã hiệu' already claimed, serial_or_model stays null
+            keywords: ['soserial', 'serialmodel', 'mamodel', 'serial', 'model', 'socheto']
+        },
+        {
+            field: 'description', required: false,
+            keywords: ['mieuta', 'mota', 'ghichu', 'thongtin', 'chitiet', 'description', 'notes']
+        },
+        {
+            field: 'interval_text', required: false,
+            keywords: ['thoihankiemdinh', 'chukykiem', 'chuky', 'dinhky', 'interval']
+        },
+        {
+            field: 'last_inspection_date', required: false,
+            keywords: ['ngaykiemdinhgannhat', 'ngaykiemdinhcuoicung', 'ngaykiemdinh', 'ngaykiem',
+                       'calibrationdate', 'lastinspection', 'ngaykd', 'ngaythuchien']
+        },
+        {
+            field: 'next_due_date', required: true,
+            keywords: ['hankiemdinhtieptheo', 'hantieptheo', 'hankiemdinh', 'hethan',
+                       'nextduedate', 'ngayhethan', 'hankt', 'duedate']
+        },
+        {
+            field: 'stamp_no', required: false,
+            keywords: ['temkiemdinhso', 'temkiemdinh', 'sotem', 'stamp', 'sokt']
+        },
+        {
+            field: 'inspection_agency', required: false,
+            keywords: ['donvikiemdinh', 'donvikt', 'coquankiem', 'trungtamkiem', 'agency', 'cosokiem']
+        },
+        {
+            field: 'declared_status', required: false,
+            keywords: ['daduockhaibao', 'khaibao', 'tinhtrangkhaibao', 'trangthai']
+        },
+        {
+            field: 'declaration_doc_no', required: false,
+            keywords: ['socvxacnhan', 'socvxacnhankhaibao', 'socv', 'sovancv', 'soqd', 'docno']
+        },
     ];
+
+    // Each Excel header may only be claimed by ONE field (first-come-first-served)
+    const claimedHeaders = new Set<string>();
 
     return fields.map(f => {
         let matchedHeader: string | null = null;
         for (const header of headers) {
+            if (claimedHeaders.has(header)) continue; // already taken by a prior field
             const normalizedHeader = normalizeHeader(header).replace(/[^a-z0-9]/g, '');
             if (f.keywords.some(kw => normalizedHeader.includes(kw))) {
                 matchedHeader = header;
                 break;
             }
         }
+        if (matchedHeader) claimedHeaders.add(matchedHeader);
         return {
             field: f.field,
             header: matchedHeader,
@@ -205,57 +254,16 @@ export const parseIntervalMonths = (input: any): number => {
     return 12;
 };
 
-// Trích xuất Description nhiều dòng
-export const parseDescriptionFields = (desc: string) => {
-    if (!desc) return { model: null, serial: null, year_made: null, manufacturer: null, working_pressure: null, capacity_or_rating: null };
-    const d = desc.replace(/\n|\r/g, ' '); // Hỗ trợ cả trên 1 dòng hoặc nhiều dòng
-
-    const extract = (regex: RegExp) => {
-        const m = d.match(regex);
-        return m ? m[m.length - 1].trim() : null;
-    };
-
-    const model = extract(/Mã( )?hiệu:\s*([^\s,;|-]+(?:\s+[^\s,;|-]+)*)/i) || extract(/Model:\s*([^\s,;|-]+(?:\s+[^\s,;|-]+)*)/i);
-    const serial = extract(/(?:Số chế tạo|Số chế tạo:|Số chế tạo\s*:|Số seri|S\/N|Serial No\.|Serial No)\s*([^\s,;|-]+(?:\s+[^\s,;|-]+)*)/i);
-
-    let year_made: number | null = null;
-    const yearMatch1 = d.match(/Năm chế tạo:\s*([0-9]{1,2})\/([0-9]{4})/i);
-    if (yearMatch1) {
-        year_made = parseInt(yearMatch1[2], 10);
-    } else {
-        const yearMatch2 = d.match(/Năm chế tạo:\s*([0-9]{4})/i);
-        if (yearMatch2) {
-            year_made = parseInt(yearMatch2[1], 10);
-        }
-    }
-
-    const manufacturer = extract(/(?:Nhà sản xuất|Đơn vị chế tạo|Đơn vị chế tạo \(Lắp đặt\)|Hãng sản xuất):\s*([^,;|-]+)/i);
-    const working_pressure = extract(/Áp suất làm việc:\s*([0-9.,]+)\s*bar/i);
-    const capacity_or_rating = extract(/(?:Dung tích|Trọng tải|Tải trọng|Sức nâng).*?:\s*([0-9.,\/ ]+\s*(?:lit|lít|kg|tấn|ton|mm|m)?)/i);
-
-    return { model, serial, year_made, manufacturer, working_pressure, capacity_or_rating };
-};
-
-export const generateAssetCode = (site: string, eqType: string, index: number) => {
-    const normEq = normalizeHeader(eqType).replace(/[^a-z0-9]/g, '');
-    let abbr = 'TB';
-    if (normEq.includes('binhchuakhinen')) abbr = 'BCKN';
-    else if (normEq.includes('thangmay')) abbr = 'TM';
-    else if (normEq.includes('xenang')) abbr = 'XN';
-    else if (normEq.includes('hethongduongong') || normEq.includes('duongong')) abbr = 'ODH';
-
-    const padIndex = String(index).padStart(3, '0');
-    return `${site}-${abbr}-${padIndex}`;
-};
 
 export const validateAndTransformData = (
     rawRows: ParsedRow[],
     mapping: ColumnMapping[],
     options: {
         categories: EquipmentCategory[];
+        targetSiteId?: string; // Fallback site when not in column mapping
     }
 ): ValidatedRow[] => {
-    const { categories } = options;
+    const { categories, targetSiteId } = options;
     const validatedRows: ValidatedRow[] = [];
     const mapObj = mapping.reduce((acc, curr) => {
         acc[curr.field] = curr.header;
@@ -263,6 +271,8 @@ export const validateAndTransformData = (
     }, {} as Record<string, string | null>);
 
     const assetCodesUsed = new Set<string>();
+    // Track name+site+category combos — warn if same equipment appears twice in file with different codes
+    const contentKeysUsed = new Map<string, string>(); // key → first asset_code seen
 
     let runningIndexes: Record<string, number> = {};
 
@@ -275,7 +285,8 @@ export const validateAndTransformData = (
             return header ? row[header] : undefined;
         };
 
-        const rawSiteId = String(getVal('site_id') || '').trim().toUpperCase();
+        // If no file column for site_id, use targetSiteId dropdown from UI as fallback
+        const rawSiteId = (String(getVal('site_id') || '').trim().toUpperCase()) || (targetSiteId?.toUpperCase() || '');
         let rawEquipmentCategory = String(getVal('equipment_category') || '').trim();
         const rawEquipmentName = String(getVal('equipment_name') || '').trim();
         const rawSerialOrModel = String(getVal('serial_or_model') || '').trim();
@@ -287,31 +298,43 @@ export const validateAndTransformData = (
         const rawInspectionAgency = String(getVal('inspection_agency') || '').trim();
         const rawDeclaredStatus = String(getVal('declared_status') || '').trim();
         const rawDeclarationDocNo = String(getVal('declaration_doc_no') || '').trim();
-        
+
         let rawAssetCode = String(getVal('asset_code') || '').trim().toUpperCase();
 
         // Check missing required
-        if (!rawSiteId) issues.push({ message: 'Thiếu Vị trí sử dụng (site_id)', severity: 'error' });
-        else if (!['RG1', 'RG2', 'RG3', 'RG5', 'CSVL'].includes(rawSiteId)) {
-            issues.push({ message: `Vị trí sử dụng không hợp lệ, phải thuộc (RG1, RG2, RG3, RG5, CSVL)`, severity: 'error' });
+        if (!rawSiteId) issues.push({ message: 'Thiếu Vị trí sử dụng (site_id). Hãy chọn nhà máy ở trang Import.', severity: 'error' });
+        else if (!['RG1', 'RG2', 'RG3', 'RG4', 'RG5', 'CSVL', 'TL'].includes(rawSiteId)) {
+            issues.push({ message: `Vị trí sử dụng không hợp lệ: "${rawSiteId}". Phải thuộc (RG1, RG2, RG3, RG5, CSVL)`, severity: 'error' });
         }
 
         let matchedCategory: EquipmentCategory | undefined;
         if (!rawEquipmentCategory) {
             issues.push({ message: 'Thiếu Loại thiết bị', severity: 'error' });
         } else {
-            // Try to match ignoring case and extra spaces
-            const normalizedInput = rawEquipmentCategory.toLowerCase().replace(/\s+/g, ' ');
-            matchedCategory = categories.find(c => 
-                (c.code && c.code.toLowerCase() === normalizedInput) ||
-                c.label_short.toLowerCase().replace(/\s+/g, ' ') === normalizedInput ||
-                c.label_full.toLowerCase().replace(/\s+/g, ' ') === normalizedInput
-            );
+            // Normalize: lowercase, collapse spaces, remove Vietnamese diacritics
+            const normalizeStr = (s: string) => removeDiacritics(s.toLowerCase().trim()).replace(/\s+/g, ' ');
+            const normalizedInput = normalizeStr(rawEquipmentCategory);
+
+            matchedCategory = categories.find(c => {
+                // 1. Exact code match (e.g. "04")
+                if (c.code && normalizeStr(c.code) === normalizedInput) return true;
+                // 2. Exact label_short match (accent-insensitive)
+                if (normalizeStr(c.label_short) === normalizedInput) return true;
+                // 3. Exact label_full match (accent-insensitive)
+                if (normalizeStr(c.label_full) === normalizedInput) return true;
+                // 4. Alias match (accent-insensitive)
+                if (c.aliases && c.aliases.some(a => normalizeStr(a) === normalizedInput)) return true;
+                // 5. label_short contains input or vice versa (partial)
+                if (normalizeStr(c.label_short).includes(normalizedInput)) return true;
+                if (normalizedInput.includes(normalizeStr(c.label_short).split(' ').slice(0, 3).join(' '))) return true;
+                return false;
+            });
 
             if (!matchedCategory) {
-                issues.push({ message: `Loại thiết bị không khớp với bất kỳ mã (code), tên rút gọn hay tên đầy đủ nào trong danh mục: ${rawEquipmentCategory}`, severity: 'error' });
+                issues.push({ message: `Loại thiết bị không khớp danh mục: "${rawEquipmentCategory}". Các loại hợp lệ: ${categories.slice(0, 8).map(c => `"${c.label_short}"`).join(', ')}...`, severity: 'error' });
             } else {
-                rawEquipmentCategory = matchedCategory.code || matchedCategory.id;
+                // IMPORTANT: Always use matchedCategory.id because it is the foreign key target
+                rawEquipmentCategory = matchedCategory.id;
             }
         }
 
@@ -355,6 +378,19 @@ export const validateAndTransformData = (
                 issues.push({ message: `Mã thiết bị bị trùng lặp trong file: ${rawAssetCode}`, severity: 'error' });
             } else {
                 assetCodesUsed.add(rawAssetCode);
+                // Check content-based duplicate (same name+site+category, different code)
+                if (rawEquipmentName && rawSiteId && rawEquipmentCategory) {
+                    const contentKey = `${rawSiteId}|${rawEquipmentCategory}|${rawEquipmentName.toLowerCase().trim()}`;
+                    const firstCode = contentKeysUsed.get(contentKey);
+                    if (firstCode) {
+                        issues.push({
+                            message: `Cảnh báo: Thiết bị trùng nội dung (tên+loại+vị trí) với mã "${firstCode}" ở dòng trước trong file. Kiểm tra tránh nhập 2 lần.`,
+                            severity: 'warning'
+                        });
+                    } else {
+                        contentKeysUsed.set(contentKey, rawAssetCode);
+                    }
+                }
             }
         } else {
             issues.push({ message: 'Không thể tự tạo Mã thiết bị vì thiếu thông tin', severity: 'error' });

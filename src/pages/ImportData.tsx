@@ -53,6 +53,8 @@ export const ImportData = () => {
     const [importProgress, setImportProgress] = useState(0);
 
     const [categories, setCategories] = useState<EquipmentCategory[]>([]);
+    const [dbExistsSet, setDbExistsSet] = useState<Set<string> | null>(null);
+    const [isCheckingDB, setIsCheckingDB] = useState(false);
 
     useEffect(() => {
         const fetchCategories = async () => {
@@ -71,7 +73,9 @@ export const ImportData = () => {
     const handleFileLoaded = (loadedHeaders: string[], loadedRows: ParsedRow[]) => {
         setHeaders(loadedHeaders);
         setRawRows(loadedRows);
-        setMapping(guessColumnMapping(loadedHeaders));
+        const guessed = guessColumnMapping(loadedHeaders);
+        console.log('[ImportData] Guessed mapping:', guessed.map(m => ({ field: m.field, header: m.header })));
+        setMapping(guessed);
         setCurrentStep(2);
     };
 
@@ -92,10 +96,28 @@ export const ImportData = () => {
     // Bước 3: Data Quality
     const goToStep3 = () => {
         const data = validateAndTransformData(rawRows, mapping, {
-            categories
+            categories,
+            targetSiteId: autoDetectSite ? undefined : targetSiteId
         });
         setValidatedData(data);
         setCurrentStep(3);
+        setDbExistsSet(null);
+
+        // Pre-flight: batch-check which asset_codes already exist in DB
+        const validCodes = data.filter(r => !r._hasError && r.asset_code).map(r => r.asset_code);
+        if (validCodes.length > 0) {
+            setIsCheckingDB(true);
+            Promise.all(validCodes.map(code => assetsService.findExactByAssetCode(code)))
+                .then(results => {
+                    const existingCodes = new Set<string>();
+                    results.forEach((res, idx) => {
+                        if (res) existingCodes.add(validCodes[idx]);
+                    });
+                    setDbExistsSet(existingCodes);
+                })
+                .catch(err => console.error('[PreFlight] DB check failed:', err))
+                .finally(() => setIsCheckingDB(false));
+        }
     };
 
     const downloadErrorsCSV = () => {
@@ -125,51 +147,111 @@ export const ImportData = () => {
         return validatedData.some(d => !d._hasError);
     };
 
-    const handleDownloadTemplate = () => {
-        const templateHeaders = [
-            'Vị trí sử dụng',
-            'Loại thiết bị',
-            'Tên thiết bị',
-            'Số serial/Mã hiệu',
-            'Miêu tả',
-            'Thời hạn kiểm định',
-            'Ngày kiểm định gần nhất',
-            'Hạn kiểm định tiếp theo',
-            'Tem kiểm định số',
-            'Đơn vị kiểm định',
-            'Đã được khai báo',
-            'Số CV xác nhận khai báo'
-        ];
+    const handleDownloadTemplate = async () => {
+        try {
+            const ExcelJS = (await import('exceljs')).default;
+            const workbook = new ExcelJS.Workbook();
 
-        const templateData = [
-            [
-                'RG1', // Vị trí sử dụng
-                'Máy nén khí', // Loại thiết bị
-                'Máy nén khí Atlas Copco', // Tên thiết bị
-                'SN12345/AC-500', // Serial/Mã hiệu
-                'Máy nén khí trục vít công suất 500HP', // Miêu tả
-                '1 năm', // Thời hạn kiểm định
-                '2024-01-15', // Ngày kiểm định gần nhất
-                '2025-01-15', // Hạn kiểm định tiếp theo
-                '12345/KĐ', // Tem kiểm định số
-                'Trung tâm Kiểm định II', // Đơn vị kiểm định
-                'Đã khai báo', // Đã được khai báo
-                'CV/2024/001' // Số CV xác nhận
-            ]
-        ];
+            // Sheet 1: Template nhập liệu
+            const ws = workbook.addWorksheet('Nhập thiết bị YCNN');
 
-        const csv = Papa.unparse({
-            fields: templateHeaders,
-            data: templateData
-        });
+            // Sheet 2: Danh mục (hidden reference for dropdown)
+            const wsCat = workbook.addWorksheet('Danh mục');
+            wsCat.state = 'hidden';
 
-        const blob = new Blob(["\ufeff", csv], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `Template_nhap_thiet_bi_YCNN.csv`;
-        a.click();
-        URL.revokeObjectURL(url);
+            // Populate category sheet
+            const catLabels = categories.map(c => c.label_short || c.id);
+            catLabels.forEach((label, idx) => {
+                wsCat.getCell(`A${idx + 1}`).value = label;
+            });
+
+            // Define columns in template sheet
+            const headers = [
+                'Vị trí sử dụng',
+                'Loại thiết bị',
+                'Tên thiết bị',
+                'Số serial/Mã hiệu',
+                'Miêu tả',
+                'Thời hạn kiểm định',
+                'Ngày kiểm định gần nhất',
+                'Hạn kiểm định tiếp theo',
+                'Tem kiểm định số',
+                'Đơn vị kiểm định',
+                'Đã được khai báo',
+                'Số CV xác nhận khai báo'
+            ];
+
+            const headerRow = ws.addRow(headers);
+            headerRow.font = { bold: true };
+            headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } };
+            headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+
+            ws.columns = headers.map((_h, i) => ({
+                key: `col${i}`,
+                width: i === 4 ? 40 : (i === 2 ? 30 : 22)
+            }));
+
+            // Example row
+            ws.addRow([
+                'RG1',
+                categories[0]?.label_short || 'Các bình chịu áp lực',
+                'Máy nén khí Atlas Copco',
+                'SN12345/AC-500',
+                'Máy nén khí trục vít công suất 500HP',
+                '1 năm',
+                '15/01/2024',
+                '15/01/2025',
+                '12345/KĐ',
+                'Trung tâm Kiểm định II',
+                'Đã khai báo',
+                'CV/2024/001'
+            ]);
+
+            // Add data validation dropdown for Loại thiết bị (column B = col 2) for rows 2-500
+            if (catLabels.length > 0) {
+                const catRange = `Danh mục!$A$1:$A$${catLabels.length}`;
+                for (let row = 2; row <= 500; row++) {
+                    ws.getCell(`B${row}`).dataValidation = {
+                        type: 'list',
+                        allowBlank: true,
+                        formulae: [catRange],
+                        showErrorMessage: true,
+                        errorStyle: 'warning',
+                        errorTitle: 'Loại thiết bị',
+                        error: 'Vui lòng chọn từ danh sách hợp lệ.'
+                    };
+                }
+            }
+
+            // Add site dropdown for column A
+            for (let row = 2; row <= 500; row++) {
+                ws.getCell(`A${row}`).dataValidation = {
+                    type: 'list',
+                    allowBlank: false,
+                    formulae: ['"RG1,RG2,RG3,RG5,CSVL"'],
+                    showErrorMessage: true,
+                    errorTitle: 'Vị trí',
+                    error: 'Chọn RG1, RG2, RG3, RG5 hoặc CSVL'
+                };
+            }
+
+            // Freeze header row
+            ws.views = [{ state: 'frozen', ySplit: 1 }];
+
+            // Download
+            const buffer = await workbook.xlsx.writeBuffer();
+            const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'Template_nhap_thiet_bi_YCNN.xlsx';
+            a.click();
+            URL.revokeObjectURL(url);
+            toast.success('Đã tải file mẫu Excel với dropdown danh mục!');
+        } catch (err) {
+            console.error('Lỗi tạo file template:', err);
+            toast.error('Không thể tạo file mẫu. Vui lòng thử lại.');
+        }
     };
 
     // Bước 4: Import
@@ -223,50 +305,81 @@ export const ImportData = () => {
                 };
 
                 if (importMode === 'upsert') {
+                    console.log(`[Import] Upserting row ${v._originalFileRowIndex}...`, payload);
                     const res = await assetsService.upsertByAssetCode(payload);
+                    console.log(`[Import] Upsert response for row ${v._originalFileRowIndex}:`, res);
+                    if (!res || !res.id) {
+                        throw new Error("Supabase trả về dữ liệu trống nhưng không báo lỗi. Yêu cầu kiểm tra Policy (RLS) hoặc quyền truy cập của User.");
+                    }
                     assetId = res.id;
                 } else {
-                    // mode insert_only: check if exist (within the selected site)
-                    const existingList = await assetsService.list({ search: v.asset_code, siteId: v.site_id });
-                    const existing = existingList.find(a => a.asset_code === v.asset_code);
+                    // mode insert_only: exact match to prevent ilike false-positives (e.g. RG1-TB-001 matching RG1-TB-0010)
+                    const existing = await assetsService.findExactByAssetCode(v.asset_code);
 
                     if (existing) {
+                        console.log(`[Import] Skipping row ${v._originalFileRowIndex} — asset_code already exists: ${v.asset_code}`);
                         skipCount++;
                         continue;
                     } else {
+                        console.log(`[Import] Inserting row ${v._originalFileRowIndex}...`, payload);
                         const res = await assetsService.create(payload);
+                        console.log(`[Import] Insert response for row ${v._originalFileRowIndex}:`, res);
+
+                        if (!res || !res.id) {
+                            throw new Error("Supabase trả về dữ liệu trống nhưng không báo lỗi. Yêu cầu kiểm tra Policy (RLS) hoặc quyền truy cập của User.");
+                        }
                         assetId = res.id;
                     }
                 }
 
                 if (assetId) {
+                    console.log(`[Import] Row ${v._originalFileRowIndex} successfully got Asset ID: ${assetId}`);
                     // Create event
                     if (v.last_inspection_date && v.next_due_date) {
-                        const eventRes = await eventsService.createPlanned(assetId, v.last_inspection_date, v.interval_months);
+                        try {
+                            const eventRes = await eventsService.createPlanned(assetId, v.last_inspection_date, v.interval_months);
+                            console.log(`[Import] Created planned event for row ${v._originalFileRowIndex}:`, eventRes);
 
-                        await eventsService.markDone(eventRes.id, {
-                            performed_date: v.last_inspection_date,
-                            next_due_date: v.next_due_date,
-                            result: 'pass',
-                            stamp_no: v.stamp_no || undefined,
-                            agency: v.inspection_agency || undefined,
-                            notes: v.declared_status || undefined
-                        });
-
-                        // Create document if exists
-                        if (v.declaration_doc_no) {
-                            await docsService.create({
-                                asset_id: assetId,
-                                event_id: eventRes.id,
-                                doc_type: 'legal_confirmation',
-                                doc_no: v.declaration_doc_no
+                            await eventsService.markDone(eventRes.id, {
+                                performed_date: v.last_inspection_date,
+                                next_due_date: v.next_due_date,
+                                result: 'pass',
+                                stamp_no: v.stamp_no || undefined,
+                                agency: v.inspection_agency || undefined,
+                                notes: v.declared_status || undefined
                             });
+
+                            // Create document if exists
+                            if (v.declaration_doc_no) {
+                                await docsService.create({
+                                    asset_id: assetId,
+                                    event_id: eventRes.id,
+                                    doc_type: 'legal_confirmation',
+                                    doc_no: v.declaration_doc_no
+                                });
+                            }
+                        } catch (evErr: any) {
+                            console.error(`[Import] Event/Doc creation failed for row ${v._originalFileRowIndex}:`, evErr);
+                            throw new Error(`Tạo thiết bị thành công nhưng lỗi tạo dữ liệu kiểm định: ${evErr.message || 'Lỗi không xác định'}`);
                         }
                     }
                     successCount++;
                 }
-            } catch (error) {
-                console.error(`Row ${v._originalFileRowIndex} import failed:`, error);
+            } catch (error: any) {
+                console.error(`[Import] Row ${v._originalFileRowIndex} import failed. Error object:`, error);
+
+                // Trích xuất error message một cách rõ ràng nhất
+                let errorMsg = 'Lỗi không xác định (xem console log)';
+
+                if (typeof error === 'string') {
+                    errorMsg = error;
+                } else if (error instanceof Error) {
+                    errorMsg = error.message;
+                } else if (error && typeof error === 'object') {
+                    errorMsg = error.details || error.hint || error.message || JSON.stringify(error);
+                }
+
+                toast.error(`Dòng ${v._originalFileRowIndex} lỗi: ${errorMsg}`, { duration: parseInt(importProgress.toString()) === 100 ? 5000 : undefined });
                 failCount++;
             }
         }
@@ -278,7 +391,7 @@ export const ImportData = () => {
             setCurrentStep(1);
         } else {
             toast.error(`Hoàn tất. Thành công: ${successCount}, Bỏ qua: ${skipCount}, Lỗi: ${failCount}`, { id: toastId, duration: 8000 });
-            setCurrentStep(1);
+            // Do not reset step so user can see errors and fix them or download error report
         }
     };
 
@@ -339,8 +452,10 @@ export const ImportData = () => {
                                 <h3 className="text-sm font-semibold text-slate-800 mb-4 px-1">TÙY CHỌN NHÀ MÁY</h3>
                                 <div className="space-y-4">
                                     <div>
-                                        <label className="block text-sm font-medium text-slate-700 mb-1.5 px-1">Chọn nhà máy nhập dữ liệu</label>
+                                        <label htmlFor="targetSiteId" className="block text-sm font-medium text-slate-700 mb-1.5 px-1">Chọn nhà máy nhập dữ liệu</label>
                                         <select
+                                            id="targetSiteId"
+                                            name="targetSiteId"
                                             value={targetSiteId}
                                             onChange={(e) => setTargetSiteId(e.target.value)}
                                             className="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 shadow-sm"
@@ -394,6 +509,8 @@ export const ImportData = () => {
                         <DataQualityTable
                             data={validatedData}
                             onDownloadErrors={downloadErrorsCSV}
+                            dbExistsSet={dbExistsSet ?? undefined}
+                            isCheckingDB={isCheckingDB}
                         />
                     )}
 

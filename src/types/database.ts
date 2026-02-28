@@ -96,6 +96,7 @@ export interface EquipmentCategory {
   code?: string | null;
   label_short: string;
   label_full: string;
+  aliases?: string[] | null; // Common synonyms for fuzzy matching
   sort_order: number;
   created_at?: string;
 }

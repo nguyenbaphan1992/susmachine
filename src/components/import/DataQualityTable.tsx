@@ -4,9 +4,11 @@ import type { ValidatedRow } from '../../services/importService';
 interface DataQualityTableProps {
     data: ValidatedRow[];
     onDownloadErrors: () => void;
+    dbExistsSet?: Set<string>; // asset_codes already in DB
+    isCheckingDB?: boolean;
 }
 
-export const DataQualityTable = ({ data, onDownloadErrors }: DataQualityTableProps) => {
+export const DataQualityTable = ({ data, onDownloadErrors, dbExistsSet, isCheckingDB }: DataQualityTableProps) => {
 
     const errorCount = data.filter(d => d._hasError).length;
     const warningCount = data.reduce((acc, row) => acc + row._issues.filter(i => i.severity === 'warning').length, 0);
@@ -16,7 +18,7 @@ export const DataQualityTable = ({ data, onDownloadErrors }: DataQualityTablePro
     return (
         <div className="space-y-4">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <div className="flex space-x-4">
+                <div className="flex flex-wrap gap-2">
                     <div className="flex items-center space-x-2 bg-red-50 text-red-700 px-3 py-1.5 rounded-lg border border-red-200">
                         <AlertCircle className="w-4 h-4" />
                         <span className="font-semibold">{errorCount} dòng lỗi</span>
@@ -25,6 +27,21 @@ export const DataQualityTable = ({ data, onDownloadErrors }: DataQualityTablePro
                         <AlertTriangle className="w-4 h-4" />
                         <span className="font-semibold">{warningCount} cảnh báo</span>
                     </div>
+                    {isCheckingDB && (
+                        <div className="flex items-center space-x-2 bg-slate-50 text-slate-500 px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+                            ⏳ Đang kiểm tra CSDL...
+                        </div>
+                    )}
+                    {dbExistsSet && !isCheckingDB && (
+                        <>
+                            <div className="flex items-center space-x-1.5 bg-orange-50 text-orange-700 px-3 py-1.5 rounded-lg border border-orange-200">
+                                <span className="font-semibold">{Array.from(dbExistsSet).filter(c => data.some(d => d.asset_code === c)).length} sẽ cập nhật</span>
+                            </div>
+                            <div className="flex items-center space-x-1.5 bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg border border-emerald-200">
+                                <span className="font-semibold">{data.filter(d => !d._hasError && !dbExistsSet.has(d.asset_code)).length} thêm mới</span>
+                            </div>
+                        </>
+                    )}
                 </div>
 
                 {errorCount > 0 && (
@@ -58,7 +75,16 @@ export const DataQualityTable = ({ data, onDownloadErrors }: DataQualityTablePro
                             {displayData.map((row, idx) => (
                                 <tr key={idx} className={`hover:bg-slate-50 transition-colors ${row._hasError ? 'bg-red-50/30' : ''}`}>
                                     <td className="px-6 py-4 font-medium text-slate-500 text-sm">{row._originalFileRowIndex + 1}</td>
-                                    <td className="px-4 py-3 font-medium text-slate-900 text-sm">{row.asset_code || '-'}</td>
+                                    <td className="px-4 py-3 font-medium text-slate-900 text-sm">
+                                        <div className="flex items-center gap-1.5">
+                                            <span>{row.asset_code || '-'}</span>
+                                            {dbExistsSet && row.asset_code && (
+                                                dbExistsSet.has(row.asset_code)
+                                                    ? <span className="text-xs bg-orange-100 text-orange-700 border border-orange-300 px-1.5 py-0.5 rounded font-semibold shrink-0">SẼ UPDATE</span>
+                                                    : <span className="text-xs bg-emerald-100 text-emerald-700 border border-emerald-300 px-1.5 py-0.5 rounded font-semibold shrink-0">MỚI</span>
+                                            )}
+                                        </div>
+                                    </td>
                                     <td className="px-4 py-3 text-slate-600 text-sm">{row.site_id || '-'}</td>
                                     <td className="px-4 py-3 text-slate-600 text-sm truncate max-w-[150px]" title={row._category_details?.label_full || row.equipment_category || ''}>{row._category_details?.label_short || row.equipment_category || '-'}</td>
                                     <td className="px-4 py-3 text-slate-600 text-sm truncate max-w-[150px]" title={row.equipment_name || ''}>{row.equipment_name || '-'}</td>

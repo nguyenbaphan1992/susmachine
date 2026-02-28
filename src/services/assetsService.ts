@@ -161,5 +161,53 @@ export const assetsService = {
         if (diffDays < 0) return 'overdue';
         if (diffDays <= thresholdDays) return 'due_soon';
         return 'ok';
+    },
+
+    async delete(id: string): Promise<void> {
+        try {
+            const { error } = await supabase
+                .from('assets')
+                .delete()
+                .eq('id', id);
+            if (error) throw error;
+        } catch (error: any) {
+            console.error('Lỗi khi xóa thiết bị:', error);
+            throw new Error(error.message || 'Lỗi khi xóa thiết bị');
+        }
+    },
+
+    // Exact asset_code lookup — replaces list+find to prevent ilike false-positives
+    async findExactByAssetCode(assetCode: string): Promise<Asset | null> {
+        try {
+            const { data, error } = await supabase
+                .from('assets')
+                .select('id, asset_code, site_id, equipment_name, equipment_category')
+                .eq('asset_code', assetCode)
+                .maybeSingle();
+            if (error) throw error;
+            return data as Asset | null;
+        } catch (error: any) {
+            console.error('Lỗi khi tìm kiếm thiết bị theo mã:', error);
+            return null;
+        }
+    },
+
+    // Content-based duplicate check: same name + site + category → likely same equipment
+    async findDuplicateByContent(siteId: string, equipmentName: string, equipmentCategory: string): Promise<Asset | null> {
+        try {
+            const { data, error } = await supabase
+                .from('assets')
+                .select('id, asset_code, site_id, equipment_name, equipment_category')
+                .eq('site_id', siteId)
+                .eq('equipment_name', equipmentName)
+                .eq('equipment_category', equipmentCategory)
+                .limit(1)
+                .maybeSingle();
+            if (error) throw error;
+            return data as Asset | null;
+        } catch (error: any) {
+            console.error('Lỗi khi tìm kiếm trùng lặp nội dung:', error);
+            return null;
+        }
     }
 };
